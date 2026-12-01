@@ -54,11 +54,9 @@ export const loginSchema = {
 };
 export type ILoginType = z.infer<typeof loginSchema.body>;
 
-// forgot password
+// forgot password — email only; OTP is checked on /password-reset
 export const forgotPasswordSchema = {
-  body: resendEmailOtpConfirmationSchema.body.extend(
-    confirmEmailSchema.body.shape,
-  ),
+  body: resendEmailOtpConfirmationSchema.body,
 };
 export type IForgotPasswordType = z.infer<typeof forgotPasswordSchema.body>;
 
