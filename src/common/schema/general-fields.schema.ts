@@ -2,6 +2,10 @@ import z from "zod";
 import { GENDER_ENUM } from "../enums/user.enums";
 
 export const generalFieldsSchema = {
+  id: z
+    .string()
+    .min(1, "Id is required")
+    .regex(/^[0-9a-fA-F]{24}$/, "Invalid id"),
   firstName: z
     .string()
     .min(1, "First name is required")

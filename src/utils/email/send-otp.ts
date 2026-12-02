@@ -1,5 +1,5 @@
 import { confirmEmailTemplate } from "./email-template";
-import { emailEmitter, sendEmail } from "./email.service";
+import { emailEmitter } from "./email.service";
 
 type OtpEmailData = {
   to: string;
