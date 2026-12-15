@@ -1,7 +1,7 @@
 import type { Request, Response } from "express";
 import { UserRepository } from "../../../DB/repos/user.repo";
 import { UserModel } from "../../../DB/models/user.model";
-import { IRequest, IUser } from "../../../common/interfaces/user.interface";
+import { IRequest } from "../../../common/interfaces/user.interface";
 import {
   ApplicationError,
   BadRequestError,
@@ -24,6 +24,14 @@ import { generateToken } from "../../../utils/security/token.util";
 import { randomUUID } from "crypto";
 import { BlackListedTokensModel } from "../../../DB/models/black-listed-tokens.model";
 import { BlackListedTokenRepository } from "../../../DB/repos/black-listed-token.repo";
+import {
+  IConfirmEmailType,
+  IForgotPasswordType,
+  ILoginType,
+  IRegisterType,
+  IResendEmailOtpConfirmationType,
+  IResetPasswordType,
+} from "../schema/auth.validation";
 
 class AuthenticationService {
   private userRepo = new UserRepository(UserModel);
@@ -41,11 +49,7 @@ class AuthenticationService {
       gender,
       phoneNumber,
       DOB,
-    }: Partial<IUser> = req.body;
-
-    if (!firstName || !lastName || !email || !password || !gender) {
-      throw new BadRequestError("Missing required registration fields");
-    }
+    }: IRegisterType = req.body;
 
     const isUserExist = await this.userRepo.findOneDocument({ email }, "email");
     if (isUserExist) {
@@ -82,7 +86,7 @@ class AuthenticationService {
       firstName,
       lastName,
       email,
-      password: hashedPassword,
+      password,
       gender,
       OTPS: [otp],
       phoneNumber: encryptedPhoneNumber,
@@ -97,7 +101,7 @@ class AuthenticationService {
 
   // confirm email
   confirmEmail = async (req: Request, res: Response): Promise<Response> => {
-    const { email, otp }: { email: string; otp: string } = req.body;
+    const { email, otp }: IConfirmEmailType = req.body;
     const user = await this.userRepo.findOneDocument({
       email,
       isVerified: false,
@@ -129,7 +133,7 @@ class AuthenticationService {
     req: Request,
     res: Response,
   ): Promise<Response> => {
-    const { email }: { email: string } = req.body;
+    const { email }: IResendEmailOtpConfirmationType = req.body;
 
     const user = await this.userRepo.findOneDocument({
       email,
@@ -175,7 +179,7 @@ class AuthenticationService {
 
   // login user
   login = async (req: Request, res: Response): Promise<Response> => {
-    const { email, password }: { email: string; password: string } = req.body;
+    const { email, password }: ILoginType = req.body;
 
     const user = await this.userRepo.findOneDocument(
       {
@@ -241,7 +245,7 @@ class AuthenticationService {
   logout = async (req: Request, res: Response) => {
     const {
       token: { exp, jti },
-    } = (req as unknown as IRequest).loggedInUser;
+    } = (req as IRequest).loggedInUser;
     const blackListedToken =
       await this.blackListedTokenRepository.createNewDocument({
         tokenId: jti!,
@@ -256,7 +260,7 @@ class AuthenticationService {
 
   // forgot password
   forgotPassword = async (req: Request, res: Response): Promise<Response> => {
-    const { email }: { email: string } = req.body;
+    const { email }: IForgotPasswordType = req.body;
     const user = await this.userRepo.findOneDocument({ email });
     if (!user) {
       throw new NotFoundError("User not found", 404);
@@ -298,14 +302,9 @@ class AuthenticationService {
     const {
       email,
       newPassword,
-      confirmPassword,
+
       otp,
-    }: {
-      email: string;
-      newPassword: string;
-      confirmPassword: string;
-      otp: string;
-    } = req.body;
+    }: IResetPasswordType = req.body;
     const user = await this.userRepo.findOneDocument({ email });
     if (!user) {
       throw new NotFoundError("User not found", 404);
