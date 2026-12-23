@@ -11,6 +11,11 @@ authRouter.post(
   validationMiddleware(authValidation.registerSchema),
   authenticationService.register,
 );
+authRouter.post(
+  "/signup-gmail",
+  validationMiddleware(authValidation.signupWithGmailSchema),
+  authenticationService.signupWithGmail,
+);
 authRouter.patch(
   "/confirm-email",
   validationMiddleware(authValidation.confirmEmailSchema),
@@ -26,7 +31,17 @@ authRouter.post(
   validationMiddleware(authValidation.loginSchema),
   authenticationService.login,
 );
-authRouter.post("/logout", authMiddleware, authenticationService.logout);
+authRouter.post(
+  "/logout",
+  authMiddleware(),
+  validationMiddleware(authValidation.logout),
+  authenticationService.logout,
+);
+authRouter.post(
+  "/refresh-token",
+  authMiddleware("refresh"),
+  authenticationService.refreshToken,
+);
 authRouter.post(
   "/forgot-password-otp",
   validationMiddleware(authValidation.forgotPasswordSchema),
