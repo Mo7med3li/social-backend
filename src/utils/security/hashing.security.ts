@@ -8,13 +8,13 @@ interface CompareHashProps {
   plainText: string;
   hash: string;
 }
-export const generateHash = ({
+export const generateHash = async ({
   plainText,
   saltRounds = parseInt(process.env.SALT_ROUNDS as string) || 10,
-}: HashProps) => {
-  return bcrypt.hashSync(plainText, saltRounds || 10);
+}: HashProps): Promise<string> => {
+  return await bcrypt.hash(plainText, saltRounds || 10);
 };
 
-export const compareHash = ({ plainText, hash }: CompareHashProps) => {
-  return bcrypt.compareSync(plainText, hash);
+export const compareHash = async ({ plainText, hash }: CompareHashProps) => {
+  return await bcrypt.compare(plainText, hash);
 };
