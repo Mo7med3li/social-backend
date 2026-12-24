@@ -1,5 +1,6 @@
-import { Document } from "mongoose";
+import { Document, Types } from "mongoose";
 import {
+  FRIENDSHIP_STATUS_ENUM,
   GENDER_ENUM,
   OTP_TYPES_ENUM,
   PROVIDERS_ENUM,
@@ -29,15 +30,17 @@ export interface IUser extends Document {
   profilePicture?: string;
   coverPicture?: string;
   bio?: string;
-  providers: PROVIDERS_ENUM;
+  provider: PROVIDERS_ENUM;
   isPublic: boolean;
   googleId?: string;
-  OTPS?: IOTP[];
+  OTPS?: IOTP[] | undefined;
+  changeCredentialTime: Date | undefined;
 }
 
 export interface IBlackListedTokens extends Document {
   tokenId: string;
   expiresAt: Date;
+  userId: Types.ObjectId;
 }
 
 export interface IRequest extends Request {
@@ -45,4 +48,10 @@ export interface IRequest extends Request {
     user: IUser;
     token: JwtPayload;
   };
+}
+
+export interface IFriendship extends Document {
+  requester: Types.ObjectId;
+  recipient: Types.ObjectId;
+  status: FRIENDSHIP_STATUS_ENUM;
 }
