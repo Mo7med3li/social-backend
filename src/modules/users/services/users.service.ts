@@ -167,6 +167,28 @@ class UsersService {
     });
   };
 
+  // unfriend
+  unfriend = async (req: Request, res: Response) => {
+    const { friendId } = req.params;
+    const user = req.loggedInUser?.user;
+    const friendship = await this.friendshipRepo.findDocumentAndDelete({
+      filter: {
+        $or: [
+          { requester: user?._id!, recipient: friendId! },
+          { requester: friendId!, recipient: user?._id! },
+        ],
+
+        status: FRIENDSHIP_STATUS_ENUM.ACCEPTED,
+      },
+    });
+    if (!friendship) {
+      throw new NotFoundError("Friendship not found");
+    }
+    return res.status(200).json({
+      message: "Unfriend successfully",
+    });
+  };
+
   // update profile
   updateProfile = async (req: Request, res: Response) => {
     const user = await this.userRepo.findUser({

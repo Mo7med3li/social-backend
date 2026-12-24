@@ -59,3 +59,10 @@ export const updatePasswordSchema = {
 export type updatePasswordFieldsType = z.infer<
   typeof updatePasswordSchema.body
 >;
+
+// unfriend schema
+export const unfriendSchema = {
+  params: z.object({
+    friendId: generalFieldsSchema.id,
+  }),
+};

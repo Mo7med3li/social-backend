@@ -3,6 +3,7 @@ import { validationMiddleware } from "../../middlewares/validation.middleware";
 import {
   responseFriendRequestSchema,
   sendFriendRequestSchema,
+  unfriendSchema,
   updatePasswordSchema,
   updateProfileSchema,
 } from "./schema/users.validation";
@@ -50,6 +51,14 @@ usersRouter.get(
 
 // list friends
 usersRouter.get("/friends", authMiddleware(), usersService.listFriends);
+
+// unfriend
+usersRouter.delete(
+  "/unfriend/:friendId",
+  authMiddleware(),
+  validationMiddleware(unfriendSchema),
+  usersService.unfriend,
+);
 
 // response friend request
 usersRouter.patch(
