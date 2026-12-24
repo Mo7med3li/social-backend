@@ -280,7 +280,7 @@ class AuthenticationService {
         400,
       );
     }
-    const isPasswordValid = compareHash({
+    const isPasswordValid = await compareHash({
       plainText: password,
       hash: user.password,
     });
