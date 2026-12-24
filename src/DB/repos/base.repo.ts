@@ -78,5 +78,13 @@ export abstract class BaseRepository<T> {
   }
 
   //   Find document and delete
-  async findDocumentAndDelete() {}
+  async findDocumentAndDelete({
+    filter,
+    options,
+  }: {
+    filter: QueryFilter<T>;
+    options?: QueryOptions<T>;
+  }): Promise<T | null> {
+    return await this.model.findOneAndDelete(filter, options);
+  }
 }
