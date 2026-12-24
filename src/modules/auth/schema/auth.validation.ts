@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { LOGOUT_FLAGS } from "../../../common/enums/user.enums";
 import { generalFieldsSchema } from "../../../common/schema/general-fields.schema";
 
 // register
@@ -80,3 +81,18 @@ export const resetPasswordSchema = {
     }),
 };
 export type IResetPasswordType = z.infer<typeof resetPasswordSchema.body>;
+
+// logout
+export const logout = {
+  body: z.object({
+    flag: z.enum(LOGOUT_FLAGS).default(LOGOUT_FLAGS.ONLY),
+  }),
+};
+
+export type ILogoutType = z.infer<typeof logout.body>;
+
+export const signupWithGmailSchema = {
+  body: z.object({
+    idToken: z.string(),
+  }),
+};

@@ -6,6 +6,11 @@ import {
   ROLES_ENUM,
 } from "../../common/enums/user.enums";
 import { IUser } from "../../common/interfaces/user.interface";
+import { generateHash } from "../../utils/security/hashing.security";
+import {
+  decryption,
+  encryption,
+} from "../../utils/security/encryption.security";
 
 const userSchema = new Schema<IUser>(
   {
@@ -27,7 +32,12 @@ const userSchema = new Schema<IUser>(
         name: "idx_email",
       },
     },
-    password: { type: String, required: true },
+    password: {
+      type: String,
+      required: function (): boolean {
+        return this.provider === PROVIDERS_ENUM.GOOGLE ? false : true;
+      },
+    },
     isVerified: { type: Boolean, default: false },
     phoneNumber: String,
     DOB: Date,
@@ -45,12 +55,13 @@ const userSchema = new Schema<IUser>(
     profilePicture: String,
     coverPicture: String,
     bio: String,
-    providers: {
+    provider: {
       type: String,
       enum: PROVIDERS_ENUM,
       default: PROVIDERS_ENUM.LOCAL,
     },
     isPublic: { type: Boolean, default: false },
+    changeCredentialTime: Date,
     googleId: String,
     OTPS: [
       {
@@ -68,4 +79,45 @@ const userSchema = new Schema<IUser>(
   { timestamps: true },
 );
 
+// document middleware
+userSchema.pre("save", async function () {
+  if (this.isModified("password")) {
+    this.password = await generateHash({ plainText: this.password as string });
+  }
+  if (this.isModified("phoneNumber")) {
+    this.phoneNumber = encryption({
+      plainText: this.phoneNumber as string,
+    });
+  }
+});
+
+// query middleware
+userSchema.pre("find", function () {
+  // exclude password and OTPs from the response
+  this.select("-password -OTPS");
+});
+userSchema.post(/^find/, function (doc) {
+  // decrypt phone number (already plain after this — do not decrypt again in services)
+  const decryptPhone = (user: IUser) => {
+    if (!user?.phoneNumber) return;
+    user.phoneNumber = decryption({
+      cipherText: user.phoneNumber,
+    });
+  };
+
+  if (Array.isArray(doc)) {
+    doc.forEach(decryptPhone);
+    return;
+  }
+  decryptPhone(doc);
+});
+
+//
+userSchema.post("save", function (doc) {
+  if (doc?.phoneNumber) {
+    doc.phoneNumber = decryption({ cipherText: doc.phoneNumber });
+  }
+});
+// delete user middleware
+userSchema.post("findOneAndDelete", function () {});
 export const UserModel = model<IUser>("User", userSchema);

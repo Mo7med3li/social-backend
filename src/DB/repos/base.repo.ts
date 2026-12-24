@@ -21,7 +21,9 @@ export abstract class BaseRepository<T> {
     projection?: ProjectionType<T>,
     options?: QueryOptions<T>,
   ): Promise<T | null> {
-    return await this.model.findOne(filter, projection, options);
+    return await this.model
+      .findOne(filter, projection, options)
+      .lean(options?.lean ?? false);
   }
 
   //   Find all documents
@@ -30,7 +32,7 @@ export abstract class BaseRepository<T> {
     projection?: ProjectionType<T>,
     options?: QueryOptions<T>,
   ): Promise<T[]> {
-    return await this.model.find(filter, projection, options);
+    return await this.model.find(filter || {}, projection, options);
   }
 
   //   Find document by id
@@ -64,7 +66,16 @@ export abstract class BaseRepository<T> {
   async deleteManyDocuments() {}
 
   //   Find document and update
-  async findDOcumentAndUpdate() {}
+  async findDOcumentAndUpdate(
+    filter: QueryFilter<T>,
+    update: UpdateQuery<T>,
+    options?: QueryOptions<T>,
+  ): Promise<T | null> {
+    return await this.model.findOneAndUpdate(filter, update, {
+      new: true,
+      ...options,
+    });
+  }
 
   //   Find document and delete
   async findDocumentAndDelete() {}

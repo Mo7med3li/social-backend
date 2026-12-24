@@ -1,7 +1,20 @@
 import type { Request, Response } from "express";
-import { UserRepository } from "../../../DB/repos/user.repo";
+import { OAuth2Client, type TokenPayload } from "google-auth-library";
+import { JwtPayload } from "jsonwebtoken";
+import { UpdateQuery } from "mongoose";
 import { UserModel } from "../../../DB/models/user.model";
-import { IRequest } from "../../../common/interfaces/user.interface";
+import { UserRepository } from "../../../DB/repos/user.repo";
+import {
+  LOGOUT_FLAGS,
+  OTP_TYPES_ENUM,
+  PROVIDERS_ENUM,
+} from "../../../common/enums/user.enums";
+import { IUser } from "../../../common/interfaces/user.interface";
+import {
+  sendConfirmEmail,
+  sendForgotPasswordEmail,
+} from "../../../utils/email/send-otp";
+import { generateOtp } from "../../../utils/otps";
 import {
   ApplicationError,
   BadRequestError,
@@ -12,22 +25,14 @@ import {
   generateHash,
 } from "../../../utils/security/hashing.security";
 import {
-  decryption,
-  encryption,
-} from "../../../utils/security/encryption.security";
-import { OTP_TYPES_ENUM } from "../../../common/enums/user.enums";
-import {
-  sendConfirmEmail,
-  sendForgotPasswordEmail,
-} from "../../../utils/email/send-otp";
-import { generateToken } from "../../../utils/security/token.util";
-import { randomUUID } from "crypto";
-import { BlackListedTokensModel } from "../../../DB/models/black-listed-tokens.model";
-import { BlackListedTokenRepository } from "../../../DB/repos/black-listed-token.repo";
+  createCredentials,
+  revokeToken,
+} from "../../../utils/security/token.util";
 import {
   IConfirmEmailType,
   IForgotPasswordType,
   ILoginType,
+  ILogoutType,
   IRegisterType,
   IResendEmailOtpConfirmationType,
   IResetPasswordType,
@@ -35,9 +40,95 @@ import {
 
 class AuthenticationService {
   private userRepo = new UserRepository(UserModel);
-  private blackListedTokenRepository = new BlackListedTokenRepository(
-    BlackListedTokensModel,
-  );
+  // verify google account
+  private async verifyGoogleAccount(idToken: string): Promise<TokenPayload> {
+    const client = new OAuth2Client();
+
+    const ticket = await client.verifyIdToken({
+      idToken,
+      audience: process.env.WEB_CLIENT_ID?.split(",") || [],
+    });
+    const payload = ticket.getPayload();
+
+    if (!payload?.email_verified) {
+      throw new BadRequestError("failed to verify this account ");
+    }
+    return payload;
+  }
+
+  // login with gmail
+  loginWithGmail = async (req: Request, res: Response): Promise<Response> => {
+    const { idToken } = req.body;
+
+    const { email } = await this.verifyGoogleAccount(idToken);
+
+    const user = await this.userRepo.findUser({
+      filter: {
+        email: email!,
+        provider: PROVIDERS_ENUM.GOOGLE,
+      },
+    });
+
+    if (!user) {
+      throw new NotFoundError("user not found or login with another provider");
+    }
+
+    user.changeCredentialTime = undefined;
+    await user.save();
+
+    const { accessToken, refreshToken } = createCredentials(user);
+    return res.status(200).json({
+      message: "user logged in successfully",
+      accessToken,
+      refreshToken,
+    });
+  };
+
+  // Sign up with gmail
+  signupWithGmail = async (req: Request, res: Response): Promise<Response> => {
+    const { idToken } = req.body;
+
+    const { email, email_verified, picture, given_name, family_name } =
+      await this.verifyGoogleAccount(idToken);
+
+    const user = await this.userRepo.findUser({
+      filter: {
+        email: email!,
+      },
+    });
+
+    if (user) {
+      if (user.provider === PROVIDERS_ENUM.GOOGLE) {
+        return await this.loginWithGmail(req, res);
+      } else {
+        throw new ApplicationError(
+          "email already exists , use another email",
+          409,
+        );
+      }
+    }
+
+    const newUser = await this.userRepo.createNewDocument({
+      firstName: given_name!,
+      lastName: family_name!,
+      email: email!,
+      profilePicture: picture!,
+      isVerified: email_verified!,
+      provider: PROVIDERS_ENUM.GOOGLE,
+    });
+    if (!newUser) {
+      throw new BadRequestError(
+        "failed to signup with gmail , please try again ",
+      );
+    }
+
+    const { accessToken, refreshToken } = createCredentials(newUser);
+    return res.status(201).json({
+      message: "user created successfully",
+      accessToken,
+      refreshToken,
+    });
+  };
 
   // register user
   register = async (req: Request, res: Response): Promise<Response> => {
@@ -51,16 +142,15 @@ class AuthenticationService {
       DOB,
     }: IRegisterType = req.body;
 
-    const isUserExist = await this.userRepo.findOneDocument({ email }, "email");
-    if (isUserExist) {
-      throw new ApplicationError("User already exists", 400);
-    }
-    const hashedPassword = generateHash({ plainText: password as string });
-    const encryptedPhoneNumber = encryption({
-      plainText: phoneNumber as string,
+    const isUserExist = await this.userRepo.findUser({
+      filter: { email },
+      projection: "email",
     });
+    if (isUserExist) {
+      throw new ApplicationError("User already exists", 409);
+    }
 
-    const otpValue = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpValue = generateOtp();
     try {
       await sendConfirmEmail({
         to: email,
@@ -76,7 +166,7 @@ class AuthenticationService {
     }
 
     const otp = {
-      code: generateHash({ plainText: otpValue }),
+      code: await generateHash({ plainText: otpValue }),
       expiresAt: Date.now() + 300000, // 5 minutes
       type: OTP_TYPES_ENUM.CONFIRMATION,
       blockedUntil: Date.now() + 60000, // 1 minute
@@ -89,8 +179,8 @@ class AuthenticationService {
       password,
       gender,
       OTPS: [otp],
-      phoneNumber: encryptedPhoneNumber,
-      DOB: DOB as Date,
+      phoneNumber,
+      DOB: new Date(DOB),
     });
 
     return res.status(201).json({
@@ -102,17 +192,14 @@ class AuthenticationService {
   // confirm email
   confirmEmail = async (req: Request, res: Response): Promise<Response> => {
     const { email, otp }: IConfirmEmailType = req.body;
-    const user = await this.userRepo.findOneDocument({
-      email,
-      isVerified: false,
+    const user = await this.userRepo.findUser({
+      filter: { email, isVerified: false },
     });
-    if (!user) {
-      throw new NotFoundError("User not found or already verified", 404);
-    }
+
     const isOtpValid = user.OTPS?.some(
-      (otpItem) =>
+      async (otpItem) =>
         otpItem.type === OTP_TYPES_ENUM.CONFIRMATION &&
-        compareHash({ plainText: otp, hash: otpItem.code }) &&
+        (await compareHash({ plainText: otp, hash: otpItem.code })) &&
         otpItem.expiresAt > Date.now(),
     );
     if (!isOtpValid) {
@@ -135,13 +222,9 @@ class AuthenticationService {
   ): Promise<Response> => {
     const { email }: IResendEmailOtpConfirmationType = req.body;
 
-    const user = await this.userRepo.findOneDocument({
-      email,
-      isVerified: false,
+    const user = await this.userRepo.findUser({
+      filter: { email, isVerified: false },
     });
-    if (!user) {
-      throw new NotFoundError("User not found or already verified", 404);
-    }
     const userEmailOtp = user.OTPS?.find(
       (otpItem) => otpItem.type === OTP_TYPES_ENUM.CONFIRMATION,
     )!;
@@ -151,7 +234,7 @@ class AuthenticationService {
       );
     }
 
-    const otpValue = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpValue = generateOtp();
     try {
       await sendConfirmEmail({
         to: email,
@@ -181,16 +264,10 @@ class AuthenticationService {
   login = async (req: Request, res: Response): Promise<Response> => {
     const { email, password }: ILoginType = req.body;
 
-    const user = await this.userRepo.findOneDocument(
-      {
-        email,
-      },
-
-      "-OTPS",
-    );
-    if (!user) {
-      throw new ApplicationError("invalid email or password", 400);
-    }
+    const user = await this.userRepo.findUser({
+      filter: { email, provider: PROVIDERS_ENUM.LOCAL },
+      projection: "-OTPS",
+    });
     if (!user.isVerified) {
       throw new ApplicationError(
         "email not verified , please verify your email",
@@ -211,28 +288,9 @@ class AuthenticationService {
       throw new ApplicationError("invalid email or password", 400);
     }
     const { password: _, ...userData } = user.toObject();
-    const jwtid = randomUUID();
-    const accessToken = generateToken({
-      payload: { _id: user._id, role: user.role },
-      secret: process.env.USER_JWT_SECRET as string,
-      options: {
-        expiresIn: Number(process.env.ACCESS_TOKEN_EXPIRATION_TIME),
-        jwtid,
-      },
-    });
-
-    const refreshToken = generateToken({
-      payload: { _id: user._id, role: user.role },
-      secret: process.env.USER_REFRESH_JWT_SECRET as string,
-      options: {
-        expiresIn: Number(process.env.REFRESH_TOKEN_EXPIRATION_TIME),
-        jwtid,
-      },
-    });
-    userData.phoneNumber = decryption({
-      cipherText: user.phoneNumber as string,
-    });
-
+    const { accessToken, refreshToken } = createCredentials(user);
+    user.changeCredentialTime = undefined;
+    await user.save();
     return res.status(200).json({
       message: "Login successful",
       user: userData,
@@ -243,28 +301,41 @@ class AuthenticationService {
 
   // logout user
   logout = async (req: Request, res: Response) => {
-    const {
-      token: { exp, jti },
-    } = (req as IRequest).loggedInUser;
-    const blackListedToken =
-      await this.blackListedTokenRepository.createNewDocument({
-        tokenId: jti!,
-        expiresAt: new Date(exp || Date.now() + 60000),
-      });
+    const token = req.loggedInUser?.token;
+    const { flag }: ILogoutType = req.body;
+    let statusCode = 200;
 
-    return res.json({
+    if (!token?.jti) {
+      throw new ApplicationError("Unauthorized, invalid token", 401);
+    }
+    const update: UpdateQuery<IUser> = {};
+    switch (flag) {
+      case LOGOUT_FLAGS.ALl:
+        update.changeCredentialTime = new Date();
+        break;
+      default:
+        await revokeToken(req.loggedInUser?.token as JwtPayload);
+        statusCode = 201;
+        break;
+    }
+    await this.userRepo.updateOneDocument(
+      {
+        _id: req.loggedInUser?.user._id!,
+      },
+      update,
+    );
+
+    return res.status(statusCode).json({
       message: "logged out successfully",
-      data: blackListedToken,
     });
   };
 
   // forgot password
   forgotPassword = async (req: Request, res: Response): Promise<Response> => {
     const { email }: IForgotPasswordType = req.body;
-    const user = await this.userRepo.findOneDocument({ email });
-    if (!user) {
-      throw new NotFoundError("User not found", 404);
-    }
+    const user = await this.userRepo.findUser({
+      filter: { email, provider: PROVIDERS_ENUM.LOCAL },
+    });
     const userEmailOtp = user.OTPS?.find(
       (otpItem) => otpItem.type === OTP_TYPES_ENUM.PASSWORD_RESET,
     )!;
@@ -274,7 +345,7 @@ class AuthenticationService {
       );
     }
 
-    const otpValue = Math.floor(100000 + Math.random() * 900000).toString();
+    const otpValue = generateOtp();
     try {
       await sendForgotPasswordEmail({
         to: email,
@@ -299,16 +370,10 @@ class AuthenticationService {
 
   // confirm password reset otp
   PasswordReset = async (req: Request, res: Response): Promise<Response> => {
-    const {
-      email,
-      newPassword,
-
-      otp,
-    }: IResetPasswordType = req.body;
-    const user = await this.userRepo.findOneDocument({ email });
-    if (!user) {
-      throw new NotFoundError("User not found", 404);
-    }
+    const { email, newPassword, otp }: IResetPasswordType = req.body;
+    const user = await this.userRepo.findUser({
+      filter: { email, provider: PROVIDERS_ENUM.LOCAL },
+    });
     const userEmailOtp = user.OTPS?.find(
       (otpItem) => otpItem.type === OTP_TYPES_ENUM.PASSWORD_RESET,
     )!;
@@ -333,6 +398,29 @@ class AuthenticationService {
     return res
       .status(200)
       .json({ message: "Forgot password OTP confirmed successfully" });
+  };
+
+  // refresh Token
+  refreshToken = async (req: Request, res: Response): Promise<Response> => {
+    const accessExpiresIn = Number(process.env.ACCESS_TOKEN_EXPIRATION_TIME);
+    const refreshExpiresIn = Number(process.env.REFRESH_TOKEN_EXPIRATION_TIME);
+    if (
+      !Number.isFinite(accessExpiresIn) ||
+      !Number.isFinite(refreshExpiresIn)
+    ) {
+      throw new ApplicationError("Invalid token expiration configuration", 500);
+    }
+
+    const { user, token } = req.loggedInUser!;
+    await revokeToken(token);
+
+    const { accessToken, refreshToken } = createCredentials(user);
+
+    return res.status(200).json({
+      message: "token refresh successfully",
+      accessToken,
+      refreshToken,
+    });
   };
 }
 
