@@ -18,7 +18,19 @@ export enum OTP_TYPES_ENUM {
   PASSWORD_RESET = "password_reset",
 }
 
+export enum FRIENDSHIP_STATUS_ENUM {
+  PENDING = "pending",
+  ACCEPTED = "accepted",
+  REJECTED = "rejected",
+}
+
 export enum LOGOUT_FLAGS {
   ONLY = "only",
   ALl = "all",
+}
+
+export enum PASSWORD_ENUM {
+  SIGNED_OUT_FROM_ALL = "signoutFromAll",
+  SIGNED_OUT_FROM_CURRENT_DEVICE = "signout",
+  STAY_LOGGED_IN = "stayLoggedIn",
 }
