@@ -71,6 +71,7 @@ class UsersService {
         { requester: requesterId, recipient: recipientObjectId },
         { requester: recipientObjectId, recipient: requesterId },
       ],
+      deleted: false,
     });
     if (existingFriendship) {
       throw new ApplicationError(
@@ -99,6 +100,7 @@ class UsersService {
       {
         recipient: userId,
         status: FRIENDSHIP_STATUS_ENUM.PENDING,
+        deleted: false,
       },
       undefined,
       {
@@ -124,6 +126,7 @@ class UsersService {
       {
         $or: [{ requester: userId }, { recipient: userId }],
         status: FRIENDSHIP_STATUS_ENUM.ACCEPTED,
+        deleted: false,
       },
       undefined,
       {
@@ -156,6 +159,7 @@ class UsersService {
       _id: requestId as unknown as Types.ObjectId,
       recipient: userId,
       status: FRIENDSHIP_STATUS_ENUM.PENDING,
+      deleted: false,
     });
     if (!request) {
       throw new NotFoundError("Request not found");
@@ -171,19 +175,19 @@ class UsersService {
   unfriend = async (req: Request, res: Response) => {
     const { friendId } = req.params;
     const user = req.loggedInUser?.user;
-    const friendship = await this.friendshipRepo.findDocumentAndDelete({
-      filter: {
-        $or: [
-          { requester: user?._id!, recipient: friendId! },
-          { requester: friendId!, recipient: user?._id! },
-        ],
-
-        status: FRIENDSHIP_STATUS_ENUM.ACCEPTED,
-      },
+    const friendship = await this.friendshipRepo.findOneDocument({
+      $or: [
+        { requester: user?._id!, recipient: friendId! },
+        { requester: friendId!, recipient: user?._id! },
+      ],
+      status: FRIENDSHIP_STATUS_ENUM.ACCEPTED,
+      deleted: false,
     });
     if (!friendship) {
       throw new NotFoundError("Friendship not found");
     }
+    friendship.deleted = true;
+    await friendship.save();
     return res.status(200).json({
       message: "Unfriend successfully",
     });

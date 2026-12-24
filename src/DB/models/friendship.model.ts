@@ -16,6 +16,10 @@ export const FriendshipSchema = new Schema<IFriendship>({
     enum: FRIENDSHIP_STATUS_ENUM,
     default: FRIENDSHIP_STATUS_ENUM.PENDING,
   },
+  deleted: {
+    type: Boolean,
+    default: false,
+  },
 });
 
 export const FriendshipModel = model<IFriendship>(

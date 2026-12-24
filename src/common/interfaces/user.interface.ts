@@ -54,4 +54,5 @@ export interface IFriendship extends Document {
   requester: Types.ObjectId;
   recipient: Types.ObjectId;
   status: FRIENDSHIP_STATUS_ENUM;
+  deleted: boolean;
 }
