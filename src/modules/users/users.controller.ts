@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { validationMiddleware } from "../../middlewares/validation.middleware";
 import {
+  createGroupSchema,
   responseFriendRequestSchema,
   sendFriendRequestSchema,
   unfriendSchema,
@@ -67,3 +68,14 @@ usersRouter.patch(
   validationMiddleware(responseFriendRequestSchema),
   usersService.responseFriendRequest,
 );
+
+// create group
+usersRouter.post(
+  "/group",
+  authMiddleware(),
+  validationMiddleware(createGroupSchema),
+  usersService.createGroup,
+);
+
+// list groups
+usersRouter.get("/groups", authMiddleware(), usersService.listGroups);
