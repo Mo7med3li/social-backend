@@ -20,13 +20,17 @@ import {
   generateHash,
 } from "../../../utils/security/hashing.security";
 import { revokeToken } from "../../../utils/security/token.util";
+import { ConversationRepository } from "../../../DB/repos/conversations.repo";
+import { CHAT_TYPES_ENUM } from "../../../common/enums/chats.enum";
 
 const friendProfileSelect = "firstName lastName email profilePicture";
 
 class UsersService {
   // repos
   private userRepo = new UserRepository(UserModel);
-  private friendshipRepo = new FriendshipRepository();
+  private friendshipRepo: FriendshipRepository = new FriendshipRepository();
+  private conversationRepo: ConversationRepository =
+    new ConversationRepository();
 
   // services
 
@@ -273,6 +277,54 @@ class UsersService {
     }
     return res.json({
       message: "password updated successfully",
+    });
+  };
+
+  // create group
+  createGroup = async (req: Request, res: Response) => {
+    const userId = req.loggedInUser?.user._id;
+    const { name, membersIds } = req.body;
+    // check if members exist it return the length of the array
+    const members = await this.userRepo.findAllDocuments({
+      _id: { $in: membersIds },
+    });
+
+    if (members.length !== membersIds.length) {
+      throw new BadRequestError("some members are not members of the app");
+    }
+
+    const friends = await this.friendshipRepo.findAllDocuments({
+      $or: [
+        { requester: userId!, recipient: { $in: membersIds } },
+        { requester: { $in: membersIds }, recipient: userId! },
+      ],
+      status: FRIENDSHIP_STATUS_ENUM.ACCEPTED,
+    });
+    if (friends.length !== membersIds.length) {
+      throw new BadRequestError("some members are not friends");
+    }
+
+    const group = await this.conversationRepo.createNewDocument({
+      name,
+      members: [userId!, ...membersIds],
+      type: CHAT_TYPES_ENUM.GROUP,
+    });
+    return res.json({
+      message: "group created successfully",
+      group,
+    });
+  };
+
+  // list groups
+  listGroups = async (req: Request, res: Response) => {
+    const userId = req.loggedInUser?.user._id;
+    const groups = await this.conversationRepo.findAllDocuments({
+      members: { $in: [userId!] },
+      type: CHAT_TYPES_ENUM.GROUP,
+    });
+    return res.json({
+      message: "groups retrieved successfully",
+      groups,
     });
   };
 }
