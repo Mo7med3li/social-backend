@@ -66,3 +66,12 @@ export const unfriendSchema = {
     friendId: generalFieldsSchema.id,
   }),
 };
+
+export const createGroupSchema = {
+  body: z.object({
+    name: generalFieldsSchema.firstName,
+    membersIds: z.array(generalFieldsSchema.id),
+  }),
+};
+
+export type createGroupFieldsType = z.infer<typeof createGroupSchema.body>;

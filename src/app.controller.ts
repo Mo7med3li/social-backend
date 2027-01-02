@@ -1,12 +1,13 @@
-import express from "express";
 import cors from "cors";
-import * as controllers from "./modules/index";
-import helmet from "helmet";
-import rateLimit from "express-rate-limit";
 import { config } from "dotenv";
+import express, { type Request, type Response } from "express";
+import rateLimit from "express-rate-limit";
+import helmet from "helmet";
 import { resolve } from "node:path";
-import { errorHandler } from "./utils/response/error.response";
 import { connectDB } from "./DB/connection.db";
+import { initializer } from "./gateways/socketio.gateway";
+import * as controllers from "./modules/index";
+import { errorHandler } from "./utils/response/error.response";
 
 config({ path: resolve("config/.env") });
 
@@ -26,7 +27,7 @@ export const bootstrap = () => {
   app.use(cors(), helmet(), express.json(), limiter);
 
   // landing route
-  app.get("/", (req, res) => {
+  app.get("/", (req: Request, res: Response) => {
     res.status(200).json({
       message: `Welcome to ${process.env.APPLICATION_NAME} API`,
     });
@@ -43,7 +44,7 @@ export const bootstrap = () => {
   app.use("/api/reacts", controllers.reactsRouter);
 
   //   all other routes
-  app.all("{/*dummy}", (req, res) => {
+  app.all("{/*dummy}", (req: Request, res: Response) => {
     res
       .status(404)
       .json({ message: "route not found , please check the documentation" });
@@ -53,7 +54,10 @@ export const bootstrap = () => {
   app.use(errorHandler);
 
   // start the server
-  app.listen(port, () => {
+  const server = app.listen(port, () => {
     console.log(`Server is running on port ${port}`);
   });
+
+  // initialize socket.io
+  initializer(server);
 };
