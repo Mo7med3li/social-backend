@@ -142,7 +142,7 @@ class AuthenticationService {
       DOB,
     }: IRegisterType = req.body;
 
-    const isUserExist = await this.userRepo.findUser({
+    const isUserExist = await this.userRepo.findOneDocument({
       filter: { email },
       projection: "email",
     });
@@ -151,22 +151,8 @@ class AuthenticationService {
     }
 
     const otpValue = generateOtp();
-    try {
-      await sendConfirmEmail({
-        to: email,
-        subject: "Confirmation Email",
-        otp: otpValue,
-        userName: firstName,
-      });
-    } catch {
-      throw new ApplicationError(
-        "User created but failed to send confirmation email. Please resend OTP.",
-        502,
-      );
-    }
-
     const otp = {
-      code: await generateHash({ plainText: otpValue }),
+      code: otpValue,
       expiresAt: Date.now() + 300000, // 5 minutes
       type: OTP_TYPES_ENUM.CONFIRMATION,
       blockedUntil: Date.now() + 60000, // 1 minute
@@ -243,7 +229,7 @@ class AuthenticationService {
         userName: user.firstName,
       });
       const newOtp = {
-        code: generateHash({ plainText: otpValue }),
+        code: otpValue,
         expiresAt: Date.now() + 300000, // 5 minutes
         type: OTP_TYPES_ENUM.CONFIRMATION,
         blockedUntil: Date.now() + 60000, // 1 minute
@@ -354,7 +340,7 @@ class AuthenticationService {
         userName: user.firstName,
       });
       const newOtp = {
-        code: generateHash({ plainText: otpValue }),
+        code: otpValue,
         expiresAt: Date.now() + 300000, // 5 minutes
         type: OTP_TYPES_ENUM.PASSWORD_RESET,
         blockedUntil: Date.now() + 60000, // 1 minute
@@ -387,17 +373,15 @@ class AuthenticationService {
     if (!compareHash({ plainText: otp, hash: userEmailOtp.code })) {
       throw new BadRequestError("Invalid OTP , please generate new OTP");
     }
-    const hashedNewPassword = generateHash({ plainText: newPassword });
+
     await this.userRepo.updateOneDocument(
       { email },
       {
-        $set: { password: hashedNewPassword },
+        $set: { password: await generateHash({ plainText: newPassword }) },
         $pull: { OTPS: { type: OTP_TYPES_ENUM.PASSWORD_RESET } },
       },
     );
-    return res
-      .status(200)
-      .json({ message: "Forgot password OTP confirmed successfully" });
+    return res.status(200).json({ message: "Password reset successfully" });
   };
 
   // refresh Token

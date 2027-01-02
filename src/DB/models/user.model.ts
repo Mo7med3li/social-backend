@@ -11,7 +11,10 @@ import {
   decryption,
   encryption,
 } from "../../utils/security/encryption.security";
+import { sendConfirmEmail } from "../../utils/email/send-otp";
+import { ApplicationError } from "../../utils/response/error.response";
 
+// user schema
 const userSchema = new Schema<IUser>(
   {
     firstName: {
@@ -76,26 +79,64 @@ const userSchema = new Schema<IUser>(
       },
     ],
   },
-  { timestamps: true },
+  {
+    timestamps: true,
+    virtuals: true,
+    toObject: { virtuals: true },
+    toJSON: { virtuals: true },
+  },
 );
 
+// virtual for full name (username)
+userSchema.virtual("username").get(function () {
+  return `${this.firstName}_${this.lastName}`;
+});
+
+// middlewares
+
+// pre save to database middleware
+
 // document middleware
-userSchema.pre("save", async function () {
+userSchema.pre(
+  "save",
+  async function (
+    this: IUser & { wasNew?: boolean; confirmEmailOtp?: string },
+  ) {
+    this.wasNew = this.isNew || this.isModified("email");
   if (this.isModified("password")) {
-    this.password = await generateHash({ plainText: this.password as string });
+      this.password = await generateHash({
+        plainText: this.password as string,
+      });
   }
   if (this.isModified("phoneNumber")) {
     this.phoneNumber = encryption({
       plainText: this.phoneNumber as string,
     });
   }
-});
+    // Hash OTP codes before saving
+    if (this.isModified("OTPS")) {
+      this.confirmEmailOtp =
+        this.OTPS?.find((otp) => otp.type === OTP_TYPES_ENUM.CONFIRMATION)
+          ?.code || "";
+      if (this.OTPS) {
+        for (const otp of this.OTPS) {
+          if (!otp.code.startsWith("$2b$")) {
+            // Only hash if not already hashed
+            otp.code = await generateHash({ plainText: otp.code });
+          }
+        }
+      }
+    }
+  },
+);
 
 // query middleware
 userSchema.pre("find", function () {
   // exclude password and OTPs from the response
   this.select("-password -OTPS");
 });
+
+// post database middleware
 userSchema.post(/^find/, function (doc) {
   // decrypt phone number (already plain after this — do not decrypt again in services)
   const decryptPhone = (user: IUser) => {
@@ -112,12 +153,31 @@ userSchema.post(/^find/, function (doc) {
   decryptPhone(doc);
 });
 
-//
-userSchema.post("save", function (doc) {
+// after save to database middleware
+userSchema.post("save", async function (doc) {
+  const that = this as IUser & { wasNew?: boolean; confirmEmailOtp?: string };
+  if (
+    that.wasNew &&
+    that.confirmEmailOtp &&
+    doc.provider === PROVIDERS_ENUM.LOCAL
+  ) {
+    try {
+      await sendConfirmEmail({
+        to: doc.email,
+        subject: "Confirmation Email",
+        otp: that.confirmEmailOtp!,
+        userName: doc.firstName,
+      });
+    } catch {
+      throw new ApplicationError(
+        "User created but failed to send confirmation email. Please resend OTP.",
+        502,
+      );
+    }
+  }
   if (doc?.phoneNumber) {
     doc.phoneNumber = decryption({ cipherText: doc.phoneNumber });
   }
 });
-// delete user middleware
-userSchema.post("findOneAndDelete", function () {});
+
 export const UserModel = model<IUser>("User", userSchema);

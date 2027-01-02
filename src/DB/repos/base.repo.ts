@@ -14,6 +14,10 @@ export abstract class BaseRepository<T> {
   async createNewDocument(document: Partial<T>): Promise<T> {
     return await this.model.create(document);
   }
+  //   Insert many documents
+  async insertManyDocuments(document: Array<Partial<T>>): Promise<T[]> {
+    return (await this.model.insertMany(document)) as T[];
+  }
 
   //   Find one document
   async findOneDocument(
@@ -60,10 +64,14 @@ export abstract class BaseRepository<T> {
   async updateManyDocuments() {}
 
   //   Delete one document
-  async deleteOneDocument() {}
+  async deleteOneDocument({ filter }: { filter: QueryFilter<T> }) {
+    return await this.model.deleteOne(filter);
+  }
 
   //   Delete many documents
-  async deleteManyDocuments() {}
+  async deleteManyDocuments({ filter }: { filter: QueryFilter<T> }) {
+    return await this.model.deleteMany(filter);
+  }
 
   //   Find document and update
   async findDOcumentAndUpdate(
